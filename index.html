@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Последний рейс — расширенный прототип</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101827;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;overflow:hidden;touch-action:none}
+canvas{display:block;width:100vw;height:100dvh;background:#9bd5e8}
+.hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;pointer-events:none;flex-wrap:wrap}
+.pill{background:#142238e8;border:1px solid #ffffff35;border-radius:13px;padding:7px 10px;font-size:12px;font-weight:800;box-shadow:0 4px 12px #0003}
+#mission{position:fixed;top:61px;left:50%;transform:translateX(-50%);width:min(94vw,480px);text-align:center;background:#142238e8;border:1px solid #ffffff35;border-radius:14px;padding:8px 12px;font-size:13px}
+.controls{position:fixed;bottom:15px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 15px}
+.pad{display:grid;grid-template-columns:48px 48px 48px;grid-template-rows:48px 48px;gap:5px}
+.ctrl{border:1px solid #ffffff55;background:#142238d9;color:white;border-radius:14px;font-size:19px;font-weight:900;box-shadow:0 4px 10px #0004;touch-action:none}
+#up{grid-column:2}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+#action{width:100px;height:64px;border-radius:18px;background:#ffbd55;color:#30200b;font-size:13px}
+#inventory{position:fixed;left:10px;bottom:126px;background:#142238df;border:1px solid #ffffff35;border-radius:12px;padding:7px 10px;font-size:11px;max-width:175px}
+#toast{position:fixed;left:50%;top:43%;transform:translate(-50%,-50%);background:#142238f2;border:1px solid #fff5;padding:12px 16px;border-radius:14px;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center;max-width:85vw;font-weight:700}
+#overlay{position:fixed;z-index:20;inset:0;background:linear-gradient(#142238d9,#101827f5);display:flex;align-items:center;justify-content:center;padding:20px}
+.panel{position:relative;z-index:21;width:min(100%,460px);max-height:90dvh;overflow:auto;background:#1b2b43;border:1px solid #ffffff30;border-radius:24px;padding:22px;box-shadow:0 20px 70px #0008}
+h1{font-size:30px;line-height:1;margin:0 0 10px}p{color:#d6e2f1;line-height:1.4;font-size:14px}.small{font-size:11px;color:#aebfd2}
+.main{touch-action:manipulation;position:relative;z-index:5;width:100%;padding:14px;border:0;border-radius:14px;background:#ffbd55;color:#30200b;font-size:16px;font-weight:900;margin-top:10px}
+.secondary{width:100%;padding:11px;border:1px solid #ffffff35;border-radius:13px;background:#263b57;color:#fff;font-weight:800;margin-top:8px}
+@media(min-width:700px){.controls{max-width:760px;margin:auto;left:50%;transform:translateX(-50%)}}
+</style></head><body>
+<canvas id="game"></canvas>
+<div class="hud"><div class="pill">🚆 ПОСЛЕДНИЙ РЕЙС</div><div class="pill" id="chapter">Глава 1 · Лесной перегон</div><div class="pill" id="rescued">Спасено: 0/3</div></div>
+<div id="mission">Исследуй вагоны, собирай полезные предметы и помогай пассажирам</div>
+<div id="inventory">🎒 Снаряжение: пусто</div>
+<div class="controls"><div class="pad">
+<button class="ctrl" id="up">▲</button><button class="ctrl" id="left">◀</button><button class="ctrl" id="down">▼</button><button class="ctrl" id="right">▶</button></div>
+<button class="ctrl" id="action">ВЗАИМОДЕЙСТВИЕ</button></div>
+<div id="toast"></div>
+<div id="overlay"><div class="panel" id="panel">
+<div class="small">МОБИЛЬНЫЙ ПРИКЛЮЧЕНЧЕСКИЙ ПРОТОТИП · ПСЕВДО-3D</div><h1>ПОСЛЕДНИЙ<br>РЕЙС 🚆</h1>
+<p>Состав сошёл с рельсов. Ты — кондуктор. Исследуй несколько вагонов, находи полезные вещи, помогай пассажирам и принимай решения во время случайных происшествий.</p>
+<p><b>Управление:</b> стрелки на экране или WASD. Подойди к предмету, пассажиру или двери между вагонами и нажми «Взаимодействие».</p>
+<p><b>Новые возможности:</b> три сюжетные главы, три железнодорожные локации, инвентарь, предметы и случайные события. Таймера на выживание нет.</p>
+<p class="small">Это одиночный прототип. Онлайн-кооператив на 4 игроков потребует отдельного сетевого сервера и пока не подключён.</p>
+<button class="main" id="start">НАЧАТЬ ПУТЕШЕСТВИЕ</button></div></div>
+<div id="toast"></div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');let W,H,dpr,started=false,chapter=0,toastT=0,eventN=0,lastEvent=0,keys={};
+const chapters=[
+ {name:'Лесной перегон',place:'Сосновый лес',sky:'#8ccde4',ground:'#77a66e',rescued:0,goal:3,people:[{x:150,y:190},{x:330,y:260},{x:510,y:180}],items:[{x:245,y:160,name:'Аптечка',icon:'🧰',kind:'aid'},{x:440,y:280,name:'Фонарик',icon:'🔦',kind:'light'}]},
+ {name:'Горный тоннель',place:'Тоннель «Орёл»',sky:'#667b91',ground:'#515c68',rescued:0,goal:3,people:[{x:170,y:230},{x:390,y:170},{x:520,y:280}],items:[{x:270,y:280,name:'Ключ',icon:'🗝️',kind:'key'},{x:470,y:150,name:'Рация',icon:'📻',kind:'radio'}]},
+ {name:'Прибрежная линия',place:'Морской вокзал',sky:'#85c9dc',ground:'#c6b58a',rescued:0,goal:3,people:[{x:170,y:180},{x:350,y:260},{x:520,y:180}],items:[{x:265,y:170,name:'Верёвка',icon:'🪢',kind:'rope'},{x:450,y:280,name:'Набор первой помощи',icon:'➕',kind:'aid'}]}
+];
+let player={x:90,y:245,dx:0,dy:0},inventory=[],savedTotal=0,people=[],items=[],eventText='';
+const wagons=[{x:115,y:140,w:155,h:170,color:'#d58b45',label:'Вагон 1 · Пассажирский'},{x:285,y:125,w:155,h:170,color:'#4b9da7',label:'Вагон 2 · Купе'},{x:455,y:145,w:145,h:170,color:'#bd6d66',label:'Вагон 3 · Служебный'}];
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;c.width=W*dpr;c.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);draw()}addEventListener('resize',resize);
+function say(t){let e=document.getElementById('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>e.style.opacity=0,2100)}
+function round(x,y,w,h,r,col){ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function resetChapter(){let ch=chapters[chapter];people=ch.people.map((p,i)=>({...p,s:false,id:i}));items=ch.items.map(p=>({...p,taken:false}));player.x=75;player.y=245;document.getElementById('chapter').textContent=`Глава ${chapter+1} · ${ch.name}`;document.getElementById('rescued').textContent=`Спасено: ${ch.rescued}/${ch.goal}`;document.getElementById('mission').textContent=`${ch.place}: исследуй все три вагона и помоги пассажирам`;draw()}
+function draw(){
+ if(!W||!H)return;ctx.clearRect(0,0,W,H);let ch=chapters[chapter];
+ let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,ch.sky);sky.addColorStop(.58,ch.ground);sky.addColorStop(1,'#425c4d');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // scenic silhouettes
+ for(let i=0;i<9;i++){let x=i*W/7;ctx.fillStyle=chapter===1?'#354657':chapter===2?'#648c9b':'#477b54';ctx.beginPath();ctx.moveTo(x,H*.36);ctx.lineTo(x+38,H*.08+(i%3)*15);ctx.lineTo(x+80,H*.36);ctx.fill()}
+ // isometric railway and sleepers
+ ctx.fillStyle='#777b7e';ctx.beginPath();ctx.moveTo(W*.04,H*.42);ctx.lineTo(W*.96,H*.42);ctx.lineTo(W*.99,H*.77);ctx.lineTo(W*.01,H*.77);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#e2d5b8';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(W*.1,H*.48);ctx.lineTo(W*.9,H*.48);ctx.moveTo(W*.08,H*.71);ctx.lineTo(W*.92,H*.71);ctx.stroke();
+ ctx.strokeStyle='#42484e';ctx.lineWidth=2;for(let i=0;i<13;i++){let x=W*(.1+i*.067);ctx.beginPath();ctx.moveTo(x,H*.47);ctx.lineTo(x,H*.72);ctx.stroke()}
+ // three chunky pseudo-3D train cars
+ wagons.forEach((v,i)=>{let x=W*(.10+i*.29),y=H*(.35+(i%2)*.025),ww=Math.min(W*.25,160),hh=H*.21;
+ ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(x+ww*.53,y+hh+12,ww*.6,13,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#343c48';ctx.fillRect(x+8,y+hh-2,ww-8,15);
+ round(x,y,ww,hh,12,v.color);ctx.fillStyle='#ffffff25';ctx.beginPath();ctx.moveTo(x+8,y+8);ctx.lineTo(x+ww-10,y+8);ctx.lineTo(x+ww-20,y+hh*.45);ctx.lineTo(x+12,y+hh*.45);ctx.fill();
+ for(let j=0;j<3;j++){round(x+12+j*(ww-38)/3,y+22,(ww-52)/3,hh*.34,5,'#bde6ed');ctx.strokeStyle='#fff8';ctx.lineWidth=2;ctx.strokeRect(x+12+j*(ww-38)/3,y+22,(ww-52)/3,hh*.34)}
+ ctx.fillStyle='#172b3b';ctx.font='bold 11px system-ui';ctx.textAlign='center';ctx.fillText(['ПАССАЖИРСКИЙ','КУПЕ','СЛУЖЕБНЫЙ'][i],x+ww/2,y+hh-12);
+ // visible open doorway
+ round(x+ww-18,y+hh*.48,15,hh*.48,3,'#263746');ctx.fillStyle='#ffcf70';ctx.beginPath();ctx.arc(x+ww-7,y+hh*.72,2,0,7);ctx.fill();
+ });
+ // scattered debris
+ for(let i=0;i<5;i++){ctx.save();ctx.translate(W*(.12+i*.17),H*(.78+(i%2)*.025));ctx.rotate(i*.4);round(-14,-7,28,14,4,'#68513e');ctx.restore()}
+ // interactable people and loot are positioned in foreground
+ people.forEach((p,i)=>{if(p.s)return;ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(W*p.x/650,H*p.y/400+9,11,5,0,0,7);ctx.fill();ctx.fillStyle=['#e76f51','#f4c542','#7e8ce0'][i];ctx.beginPath();ctx.arc(W*p.x/650,H*p.y/400,10,0,7);ctx.fill();ctx.fillStyle='#f4d0aa';ctx.beginPath();ctx.arc(W*p.x/650,H*p.y/400-11,7,0,7);ctx.fill();ctx.fillStyle='white';ctx.font='bold 12px system-ui';ctx.fillText('!',W*p.x/650,H*p.y/400-25)});
+ items.forEach(it=>{if(it.taken)return;let x=W*it.x/650,y=H*it.y/400;ctx.fillStyle='#0004';ctx.beginPath();ctx.ellipse(x,y+8,12,5,0,0,7);ctx.fill();ctx.font='23px sans-serif';ctx.textAlign='center';ctx.fillText(it.icon,x,y);ctx.fillStyle='#fff';ctx.font='10px system-ui';ctx.fillText(it.name,x,y+22)});
+ // conductor rendered with layered shapes
+ let px=W*player.x/650,py=H*player.y/400;ctx.fillStyle='#0005';ctx.beginPath();ctx.ellipse(px,py+14,14,6,0,0,7);ctx.fill();ctx.fillStyle='#244e83';ctx.beginPath();ctx.ellipse(px,py,12,15,0,0,7);ctx.fill();ctx.fillStyle='#f2c9a4';ctx.beginPath();ctx.arc(px,py-12,8,0,7);ctx.fill();ctx.fillStyle='#26354c';ctx.beginPath();ctx.moveTo(px-10,py-17);ctx.lineTo(px,py-24);ctx.lineTo(px+10,py-17);ctx.fill();ctx.fillStyle='#ffcf55';ctx.fillRect(px-5,py-4,10,3);
+ // event banner
+ if(eventText){round(W*.25,H*.18,W*.5,36,12,'#8a4925e8');ctx.fillStyle='white';ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.fillText(eventText,W*.5,H*.18+23)}
+ if(started)requestAnimationFrame(draw);
+}
+function ui(){let ch=chapters[chapter];document.getElementById('rescued').textContent=`Спасено: ${ch.rescued}/${ch.goal}`;document.getElementById('inventory').textContent='🎒 '+(inventory.length?'Снаряжение: '+inventory.join(', '):'Снаряжение: пусто')}
+function interact(){if(!started)return;let ch=chapters[chapter],near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)<65;
+ let p=people.find(p=>!p.s&&near(player,p));if(p){p.s=true;ch.rescued++;savedTotal++;ui();say('Пассажир найден и выведен в безопасное место!');if(ch.rescued>=ch.goal)setTimeout(nextChapter,900);return}
+ let it=items.find(i=>!i.taken&&near(player,i));if(it){it.taken=true;inventory.push(it.name);ui();say('Найден предмет: '+it.name);return}
+ // doors between carriages
+ if(player.x>560&&player.y<330){if(ch.rescued>=ch.goal){nextChapter()}else say('Сначала проверь вагоны и помоги всем найденным пассажирам.');return}
+ if(player.x<90&&player.y<340){say('Ты у выхода. Продолжай осмотр состава.');return}
+ say('Рядом ничего нет. Исследуй другие части состава.')}
+function nextChapter(){if(chapter>=2){started=false;document.getElementById('overlay').style.display='flex';document.getElementById('panel').innerHTML=`<div class="small">ФИНАЛ ИСТОРИИ</div><h1>РЕЙС СПАСЁН! 🚆</h1><p>Ты прошёл все три главы и помог спасти <b>${savedTotal} пассажиров</b>.</p><p>Собранные предметы: ${inventory.join(', ')||'нет'}.</p><button class="main" onclick="location.reload()">ПРОЙТИ ЕЩЁ РАЗ</button>`;return}
+ chapter++;say('Новая глава: '+chapters[chapter].name);resetChapter()}
+const events=[
+ {t:'СЛУЧАЙНОЕ СОБЫТИЕ: в вагоне погас свет. Найди фонарик!',need:'Фонарик'},
+ {t:'СЛУЧАЙНОЕ СОБЫТИЕ: дверь заклинило. Ищи ключ!',need:'Ключ'},
+ {t:'СЛУЧАЙНОЕ СОБЫТИЕ: пассажиру нужна аптечка.',need:'Аптечка'},
+ {t:'СЛУЧАЙНОЕ СОБЫТИЕ: путь завален обломками. Найди обход!',need:null}
+];
+function randomEvent(){if(!started)return;let e=events[(eventN++)%events.length];eventText=e.t;say(e.t);document.getElementById('mission').textContent=e.need?(inventory.includes(e.need)?'Ты подготовлен к происшествию: '+e.need:'Событие: найди предмет «'+e.need+'»'):'Событие: осмотри соседний вагон и найди обход';setTimeout(()=>{eventText='';draw()},5000)}
+function move(){if(!started)return;let dx=(keys.right?1:0)-(keys.left?1:0),dy=(keys.down?1:0)-(keys.up?1:0);if(dx||dy){let l=Math.hypot(dx,dy);player.x=Math.max(25,Math.min(625,player.x+dx/l*2.7));player.y=Math.max(90,Math.min(360,player.y+dy/l*2.7))}requestAnimationFrame(move)}
+const dirs={up:'up',down:'down',left:'left',right:'right'};Object.keys(dirs).forEach(id=>{let b=document.getElementById(id);b.onpointerdown=e=>{e.preventDefault();keys[id]=true;b.setPointerCapture(e.pointerId)};['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[id]=false))});
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k==='w'||k==='arrowup')keys.up=true;if(k==='s'||k==='arrowdown')keys.down=true;if(k==='a'||k==='arrowleft')keys.left=true;if(k==='d'||k==='arrowright')keys.right=true;if(k===' '||k==='e')interact()});
+addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(k==='w'||k==='arrowup')keys.up=false;if(k==='s'||k==='arrowdown')keys.down=false;if(k==='a'||k==='arrowleft')keys.left=false;if(k==='d'||k==='arrowright')keys.right=false});
+document.getElementById('action').onpointerdown=e=>{e.preventDefault();interact()};
+let eventLoopStarted=false;
+function startGame(ev){
+ if(ev){ev.preventDefault();ev.stopPropagation();}
+ if(started)return;
+ started=true;
+ const overlay=document.getElementById('overlay');
+ overlay.style.display='none';
+ resetChapter();
+ move();
+ if(!eventLoopStarted){
+   eventLoopStarted=true;
+   setInterval(()=>{
+     if(started && Date.now()-lastEvent>18000){
+       lastEvent=Date.now();
+       randomEvent();
+     }
+   },1000);
+ }
+}
+const startButton=document.getElementById('start');
+startButton.type='button';
+startButton.addEventListener('pointerup',startGame,{passive:false});
+startButton.addEventListener('click',startGame);
+
+resize();
+</script></body></html>
